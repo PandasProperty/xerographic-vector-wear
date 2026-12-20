@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xerographic vector wear</title>
+<meta name="description" content="Browser tool that degrades outlined SVG typography like a photocopy, using only real, editable vector paths.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout: a fixed control column on the left, the paper preview fills the rest; stacks on phones. */
+:root {
+  --surface: #eef0f3;
+  --panel: #fafbfc;
+  --ink: #16181c;
+  --muted: #5a616d;
+  --line: #d3d8df;
+  --accent: #b8126a;
+  --accent-ink: #ffffff;
+  --stage: #dde1e6;
+  --paper: #ffffff;
+  --font-display: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --surface: #15171b;
+    --panel: #1c1f24;
+    --ink: #eceef1;
+    --muted: #9ba3af;
+    --line: #333841;
+    --accent: #f2619f;
+    --accent-ink: #1a0610;
+    --stage: #0e1013;
+    --paper: #f7f6f2;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --surface: #15171b;
+  --panel: #1c1f24;
+  --ink: #eceef1;
+  --muted: #9ba3af;
+  --line: #333841;
+  --accent: #f2619f;
+  --accent-ink: #1a0610;
+  --stage: #0e1013;
+  --paper: #f7f6f2;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--surface);
+  color: var(--ink);
+  font: 14px/1.45 var(--font-body);
+  display: grid;
+  grid-template-columns: 336px minmax(0, 1fr);
+}
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- control column ---------- */
+.panel {
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  overflow-y: auto;
+  padding: 20px 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.panel h1 {
+  font: 500 17px/1.25 var(--font-display);
+  letter-spacing: -0.01em;
+  margin: 0 0 6px;
+  text-wrap: balance;
+}
+.panel p { margin: 0; color: var(--muted); }
+.group { display: flex; flex-direction: column; gap: 10px; }
+.group > h2 {
+  font: 500 11px/1 var(--font-display);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0;
+}
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+.row > * { flex: 1 1 0; min-width: 0; }
+
+.btn {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 6px;
+  padding: 7px 10px;
+  cursor: pointer;
+  text-align: center;
+  white-space: nowrap;
+}
+.btn:hover { border-color: var(--muted); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.btn.primary:hover { filter: brightness(1.08); }
+.file-btn { position: relative; overflow: hidden; }
+.file-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.file-btn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.seed { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.seed input {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 6px;
+  padding: 6px 8px;
+  width: 100%;
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+.slider { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; align-items: baseline; }
+.slider label { font-weight: 500; }
+.slider output { font: 12px var(--font-display); color: var(--muted); font-variant-numeric: tabular-nums; }
+.slider input { grid-column: 1 / -1; width: 100%; margin: 2px 0 0; accent-color: var(--accent); }
+.slider small { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+
+.stats {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.stats dt { color: var(--muted); }
+.stats dd { margin: 0; text-align: right; font-family: var(--font-display); font-size: 12.5px; overflow-wrap: anywhere; }
+#status { min-height: 1.45em; color: var(--muted); font-size: 12.5px; }
+
+/* ---------- preview ---------- */
+.stage { position: relative; background: var(--stage); min-width: 0; min-height: 0; overflow: hidden; }
+#view { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+#view.dragging { cursor: grabbing; }
+.stage.drop::after {
+  content: "Drop the SVG to load it";
+  position: absolute; inset: 12px;
+  border: 2px dashed var(--accent);
+  border-radius: 10px;
+  display: grid; place-items: center;
+  font: 500 15px var(--font-display);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--stage) 80%, transparent);
+  pointer-events: none;
+}
+.toolbar {
+  position: absolute; top: 12px; left: 12px; right: 12px;
+  display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between;
+  pointer-events: none;
+}
+.toolbar > * { pointer-events: auto; }
+.seg {
+  display: flex;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 2px;
+  gap: 2px;
+}
+.seg button {
+  border: 0; background: transparent; border-radius: 5px;
+  padding: 5px 10px; cursor: pointer; font-size: 13px;
+}
+.seg button:hover { background: var(--surface); }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--panel); }
+.zoom button { font-family: var(--font-display); min-width: 32px; }
+.progress {
+  position: absolute; left: 0; bottom: 0; height: 3px; width: 0;
+  background: var(--accent);
+  transition: width 0.12s linear, opacity 0.3s;
+  opacity: 0;
+}
+.progress.on { opacity: 1; }
+.hint {
+  position: absolute; left: 12px; bottom: 10px;
+  font: 12px var(--font-display); color: var(--muted);
+  background: color-mix(in srgb, var(--stage) 85%, transparent);
+  padding: 2px 6px; border-radius: 4px;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) { .progress { transition: none; } }
+
+@media (max-width: 760px) {
+  html, body { height: auto; }
+  body { grid-template-columns: minmax(0, 1fr); }
+  .stage { height: 62vh; min-height: 320px; order: -1; }
+  .panel { border-right: 0; border-top: 1px solid var(--line); overflow: visible; padding: 16px; }
+}
+</style>
+</head>
+<body>
+
+<aside class="panel">
+  <header>
+    <h1>Xerographic vector wear</h1>
+    <p>Outlined type in, photocopy damage out. Every artifact is a real, editable path: no raster, no filters.</p>
+  </header>
+
+  <section class="group" aria-labelledby="h-source">
+    <h2 id="h-source">Source</h2>
+    <div class="row">
+      <label class="btn file-btn">Load SVG<input type="file" id="file" accept=".svg,image/svg+xml"></label>
+      <button class="btn" id="load-sample" type="button">Sample titles</button>
+    </div>
+    <div class="seed">
+      <label for="seed">Seed</label>
+      <input type="number" id="seed" value="1977" min="0" max="999999" step="1" inputmode="numeric">
+      <button class="btn" id="reseed" type="button">New seed</button>
+    </div>
+  </section>
+
+  <section class="group" aria-labelledby="h-wear">
+    <h2 id="h-wear">Wear</h2>
+    <div class="row" role="group" aria-label="Presets">
+      <button class="btn" type="button" data-preset="light">Light</button>
+      <button class="btn" type="button" data-preset="medium">Medium</button>
+      <button class="btn" type="button" data-preset="heavy">Heavy</button>
+    </div>
+    <div class="slider"><label for="distort">Contour distortion</label><output for="distort"></output><input type="range" id="distort" min="0" max="100" value="45"></div>
+    <div class="slider"><label for="grain">Edge grain</label><output for="grain"></output><input type="range" id="grain" min="0" max="100" value="30"><small>Fine to coarse</small></div>
+    <div class="slider"><label for="erosion">Toner erosion</label><output for="erosion"></output><input type="range" id="erosion" min="0" max="100" value="40"></div>
+    <div class="slider"><label for="accum">Toner accumulation</label><output for="accum"></output><input type="range" id="accum" min="0" max="100" value="30"></div>
+    <div class="slider"><label for="frag">Fragmentation</label><output for="frag"></output><input type="range" id="frag" min="0" max="100" value="25"></div>
+    <div class="slider"><label for="speck">Granular specks</label><output for="speck"></output><input type="range" id="speck" min="0" max="100" value="35"></div>
+    <div class="slider"><label for="uneven">Unevenness</label><output for="uneven"></output><input type="range" id="uneven" min="0" max="100" value="75"><small>How differently each region and letter wears</small></div>
+  </section>
+
+  <section class="group" aria-labelledby="h-output">
+    <h2 id="h-output">Output</h2>
+    <div class="slider"><label for="simplify">Path simplification</label><output for="simplify"></output><input type="range" id="simplify" min="0" max="100" value="40"><small>Fewer points, smaller file</small></div>
+    <dl class="stats">
+      <dt>Shapes</dt><dd id="s-shapes">–</dd>
+      <dt>Points, original</dt><dd id="s-in">–</dd>
+      <dt>Points, result</dt><dd id="s-out">–</dd>
+      <dt>Specks</dt><dd id="s-specks">–</dd>
+      <dt>SVG size</dt><dd id="s-size">–</dd>
+      <dt>Processing time</dt><dd id="s-time">–</dd>
+    </dl>
+    <div class="row">
+      <button class="btn primary" id="download" type="button">Download SVG</button>
+      <button class="btn" id="copy" type="button">Copy SVG</button>
+    </div>
+    <div id="status" role="status" aria-live="polite"></div>
+  </section>
+</aside>
+
+<main class="stage" id="stage">
+  <canvas id="view" aria-label="Preview of the processed typography"></canvas>
+  <div class="toolbar">
+    <div class="seg" role="group" aria-label="Preview mode">
+      <button type="button" data-view="result" aria-pressed="true">Result</button>
+      <button type="button" data-view="original" aria-pressed="false">Original</button>
+      <button type="button" data-view="overlay" aria-pressed="false">Overlay</button>
+      <button type="button" data-view="outlines" aria-pressed="false">Outlines</button>
+    </div>
+    <div class="seg zoom" role="group" aria-label="Zoom">
+      <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
+      <button type="button" id="zoom-fit">Fit</button>
+      <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+    </div>
+  </div>
+  <div class="hint">Scroll to zoom, drag to pan</div>
+  <div class="progress" id="progress"></div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/paper.js/0.12.17/paper-core.min.js"></script>
+<script src="sample.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
