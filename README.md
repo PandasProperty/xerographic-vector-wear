@@ -5,6 +5,18 @@ Every artifact is a real, editable vector path: no raster textures, no SVG filte
 
 **Live demo:** https://pandasproperty.github.io/xerographic-vector-wear/
 
+![Source SVG next to the processed result](screenshots/03-detail.png)
+
+The same title appears three times in the sample. No two copies wear the same way.
+
+![Whole sample page, source and result](screenshots/02-source-vs-result.png)
+
+Outline view of the result: every artifact is a path.
+
+![Outline view](screenshots/04-detail-outlines.png)
+
+![The tool](screenshots/01-tool.png)
+
 ## What it does
 
 - Imports an SVG with text converted to outlines and keeps the original layout.
